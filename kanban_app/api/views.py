@@ -1,0 +1,111 @@
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.response import Response
+
+from kanban_app.models import Board, Comment, Task
+
+from .permissions import IsBoardMemberOrOwner, IsTaskBoardMember, is_board_member
+from .serializers import (
+    BoardDetailSerializer,
+    BoardListSerializer,
+    BoardUpdateSerializer,
+    CommentSerializer,
+    TaskSerializer,
+)
+
+
+class BoardListCreateView(generics.ListCreateAPIView):
+    """GET/POST /api/boards/ – boards the user owns or is a member of."""
+
+    serializer_class = BoardListSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        return Board.objects.filter(Q(owner=user) | Q(members=user)).distinct()
+
+
+class BoardDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """GET/PATCH/DELETE /api/boards/<id>/."""
+
+    queryset = Board.objects.all()
+    permission_classes = [IsBoardMemberOrOwner]
+    http_method_names = ["get", "patch", "delete"]
+
+    def get_serializer_class(self):
+        if self.request.method == "PATCH":
+            return BoardUpdateSerializer
+        return BoardDetailSerializer
+
+
+class TaskCreateView(generics.CreateAPIView):
+    """POST /api/tasks/ – create a task on a board the user belongs to."""
+
+    serializer_class = TaskSerializer
+
+    def perform_create(self, serializer):
+        board = serializer.validated_data["board"]
+        if not is_board_member(self.request.user, board):
+            raise PermissionDenied("You are not a member of this board.")
+        serializer.save(created_by=self.request.user)
+
+
+class TaskDetailView(generics.UpdateAPIView, generics.DestroyAPIView):
+    """PATCH/DELETE /api/tasks/<id>/."""
+
+    queryset = Task.objects.select_related("board")
+    serializer_class = TaskSerializer
+    permission_classes = [IsTaskBoardMember]
+    http_method_names = ["patch", "delete"]
+
+
+class AssignedToMeView(generics.ListAPIView):
+    """GET /api/tasks/assigned-to-me/."""
+
+    serializer_class = TaskSerializer
+
+    def get_queryset(self):
+        return Task.objects.filter(assignee=self.request.user)
+
+
+class ReviewingView(generics.ListAPIView):
+    """GET /api/tasks/reviewing/."""
+
+    serializer_class = TaskSerializer
+
+    def get_queryset(self):
+        return Task.objects.filter(reviewer=self.request.user)
+
+
+class TaskCommentMixin:
+    """Resolve the task from the URL and check board membership."""
+
+    def get_task(self):
+        task = get_object_or_404(Task.objects.select_related("board"), pk=self.kwargs["task_id"])
+        if not is_board_member(self.request.user, task.board):
+            raise PermissionDenied("You are not a member of this board.")
+        return task
+
+
+class CommentListCreateView(TaskCommentMixin, generics.ListCreateAPIView):
+    """GET/POST /api/tasks/<task_id>/comments/."""
+
+    serializer_class = CommentSerializer
+
+    def get_queryset(self):
+        return self.get_task().comments.select_related("author")
+
+    def perform_create(self, serializer):
+        serializer.save(task=self.get_task(), author=self.request.user)
+
+
+class CommentDeleteView(TaskCommentMixin, generics.DestroyAPIView):
+    """DELETE /api/tasks/<task_id>/comments/<comment_id>/ – author only."""
+
+    def get_object(self):
+        task = self.get_task()
+        comment = get_object_or_404(Comment, pk=self.kwargs["comment_id"], task=task)
+        if comment.author_id != self.request.user.id:
+            raise PermissionDenied("Only the author can delete this comment.")
+        return comment
