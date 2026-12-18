@@ -1,3 +1,5 @@
+"""Serializers for registration, login and user data."""
+
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
@@ -17,6 +19,7 @@ class UserShortSerializer(serializers.ModelSerializer):
         fields = ["id", "email", "fullname"]
 
     def get_fullname(self, obj):
+        """Return the user's full name."""
         return get_fullname(obj)
 
 
@@ -29,16 +32,23 @@ class RegistrationSerializer(serializers.Serializer):
     repeated_password = serializers.CharField(write_only=True)
 
     def validate_email(self, value):
+        """Reject emails that are already registered."""
         if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError("This email is already registered.")
+            raise serializers.ValidationError(
+                "This email is already registered."
+            )
         return value.lower()
 
     def validate(self, data):
+        """Check that both passwords match."""
         if data["password"] != data["repeated_password"]:
-            raise serializers.ValidationError({"repeated_password": "Passwords do not match."})
+            raise serializers.ValidationError(
+                {"repeated_password": "Passwords do not match."}
+            )
         return data
 
     def create(self, validated_data):
+        """Create the user; the email is also the username."""
         first, _, last = validated_data["fullname"].strip().partition(" ")
         return User.objects.create_user(
             username=validated_data["email"],
@@ -56,6 +66,7 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
     def validate(self, data):
+        """Check email and password and attach the user."""
         user = User.objects.filter(email__iexact=data["email"]).first()
         if user is None or not user.check_password(data["password"]):
             raise serializers.ValidationError("Invalid email or password.")

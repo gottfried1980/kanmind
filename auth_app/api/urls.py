@@ -1,3 +1,5 @@
+"""URL routes for authentication."""
+
 from django.urls import path
 
 from .views import EmailCheckView, LoginView, RegistrationView

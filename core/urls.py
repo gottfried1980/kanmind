@@ -1,3 +1,5 @@
+"""Central URL routing; includes the URLs of all apps."""
+
 from django.contrib import admin
 from django.urls import include, path
 
