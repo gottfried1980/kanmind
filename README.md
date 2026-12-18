@@ -1,3 +1,5 @@
+﻿Gottfried Aumann
+
 # KanMind Backend
 
 REST API for **KanMind**, a Kanban board app (boards, tasks, comments),
